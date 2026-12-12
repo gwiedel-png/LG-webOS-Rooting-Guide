@@ -1,127 +1,160 @@
-# LG webOS Rooting and Post-Root Research Guide
+# LG webOS Rooting and Recovery Guide
 
-> **Verified result:** Persistent root SSH was tested successfully across a reboot on one LG 43QNED74BUA (QNED70) running webOS 11.2.0. This is a device-specific post-root setup and recovery record—not a universal rooting guide. No compatibility with other models or firmware versions is claimed.
+This repository records a device-specific LG webOS root recovery and post-root SSH configuration. It is **not a universal rooting method** and does not claim compatibility with other TVs or firmware.
 
-## Purpose
+## Verified device
 
-This repository records a reproducible post-root configuration, explains how persistence was verified, and provides a cautious way for owners of other LG TVs to report compatibility results.
-
-The work documented here begins **after root execution is already available**. It does not provide or claim a complete initial rooting exploit. Initial root access remains dependent on the exact TV model, platform, firmware/build, and available vulnerability or entry method.
-
-## Verified device and environment
-
-| Item | Verified information |
+| Item | Value |
 |---|---|
-| Manufacturer | LG |
-| Model | 43QNED74BUA |
+| Model | LG 43QNED74BUA |
 | Model family | QNED70 |
+| Full model identifier | 43QNED74BUA.BUSFDKR |
 | Platform | `starfish` |
 | webOS version | `11.2.0` |
-| Root service | webOS Homebrew Channel (HBC) service |
-| SSH server | HBC-bundled Dropbear |
-| Authentication | Root authorized SSH key |
-| Persistent SSH port | 22 |
-| Persistence test | Fresh root SSH connection succeeded after reboot |
+| Software version | `43.21.44` |
+| Homebrew Channel | Version `0.8.0` shown by webOS Dev Manager |
+| Root SSH | HBC-bundled Dropbear on port `22` |
+| Root Telnet | Port `23` during recovery |
+| Prisoner SSH | Port `9922` |
 
-The exact build identifier and HBC package version were not captured in the verified session. They are intentionally left unspecified rather than guessed.
+This device was recovered after a factory reset without changing the firmware. The recovery used the project's **Luna manifest-loader route**. SlopBro/jsserver was not the method used for this recovery.
 
-## Compatibility status
+## Factory reset: important limitation
 
-| Model / platform | webOS version | Post-root persistent SSH | Status |
-|---|---:|---|---|
-| LG 43QNED74BUA (QNED70), starfish | 11.2.0 | Verified on port 22 after reboot | **Tested successfully on one device** |
-| Other LG models | Not recorded | Not tested | Unknown |
-| Other firmware/builds | Not recorded | Not tested | Unknown |
+**Do not expect root to survive a factory reset.** A factory reset removes downloaded apps and other stored data. RootMyTV's project documentation also says a factory reset should remove root-related configuration. The persistent SSH setup documented here depends on Homebrew Channel and files/preferences stored in writable user areas.
 
-A successful result on one TV does not establish compatibility with another TV, even if the model family or webOS version appears similar. Do not treat an untested entry as supported.
+For this TV, assume a factory reset will remove the HBC service and/or its startup configuration, including the SSH enable preference and root's authorized SSH key. There is no tested, safe procedure in this repository that makes the root setup survive a factory reset.
 
-## What was demonstrated
+Before resetting, back up:
+- The entire local rooting project folder, including every payload, manifest and script.
+- Your SSH private key, stored securely and **never uploaded to GitHub**.
+- This model/firmware record and the exact commands that worked.
 
-- Root execution was confirmed through the installed HBC service.
-- HBC startup configuration was inspected.
-- The HBC startup script and SSH preference were confirmed.
-- HBC-bundled Dropbear was configured to start through HBC startup behavior.
-- A fresh SSH connection as root on port 22 succeeded after a TV reboot.
+After a reset, check the TV's exact model and software version again. If the same initial-root method is still compatible, repeat the documented Luna manifest-loader recovery, reinstall/restore HBC, and configure root SSH again. A firmware update or changed build may make the old entry method unusable.
 
-The successful post-reboot shell prompt was:
+## Initial root recovery route
 
-`root@LGwebOSTV:~#`
+The local project used in the tested recovery was `lg-webos-root-main`. The relevant payload files included:
 
-This demonstrates persistent root **SSH access on this device**. It does not prove that every firmware update, factory reset, or recovery operation will preserve root.
+- `payload/index.html`
+- `payload/manifests/install.manifest.json`
+- `payload/manifests/install.service`
+- `payload/scripts/probe.sh`
+- `payload/scripts/install-hbchannel.sh`
+- `payload/root/autoroot.sh`
+- `payload/root/hbchannel.ipk`
 
-## HBC startup and SSH behavior
+Run the local server from the project directory.
 
-The installed HBC startup script checks for this preference:
+**Windows PowerShell — server window:**
+
+```powershell
+python -m http.server 18080 --bind 0.0.0.0
+```
+
+**Windows PowerShell — launch window:**
+
+```powershell
+npx.cmd --yes --package @webos-tools/cli ares-launch -d LGTV -p "{'contentTarget':'http://<PC_IP>:18080/index.html'}" com.webos.app.tinybrowser
+```
+
+Replace `<PC_IP>` with the current LAN IP of the Windows PC. The webOS CLI device profile `LGTV` must already be configured. Keep the project folder layout intact; the helper page requests files from its expected payload subfolders.
+
+These commands start the local server and launch Tiny Browser; they are not a standalone exploit. The project payload and matching TV/firmware compatibility are required.
+
+## Root SSH setup after root execution is available
+
+The HBC startup script used on this TV is:
+
+```text
+/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/startup.sh
+```
+
+Its SSH section checks for:
 
 ```text
 /var/luna/preferences/webosbrew_sshd_enabled
 ```
 
-When the preference exists, the script launches the HBC-bundled Dropbear SSH server. The script also runs executable scripts from:
+When that preference exists, the HBC startup script creates `/var/lib/webosbrew/sshd` and starts its bundled Dropbear binary.
 
-```text
-/var/lib/webosbrew/init.d/
+### 1. Enable Windows Telnet Client
+
+Run in elevated Windows PowerShell:
+
+```powershell
+dism /online /Enable-Feature /FeatureName:TelnetClient
 ```
 
-The root SSH public key is stored on the TV at:
+### 2. Connect to root Telnet
 
-```text
-/home/root/.ssh/authorized_keys
+Windows PowerShell:
+
+```powershell
+telnet <TV_IP> 23
 ```
 
-The startup script used in this setup is located at:
+At the TV shell, verify root before making changes:
 
-```text
-/var/lib/webosbrew/startup.sh
+```sh
+id
 ```
 
-**Never publish private keys or authorized-key contents.** Each owner should generate and retain their own private key locally.
+Continue only if the output confirms `uid=0(root)`.
 
-## Recovery and verification record
+### 3. Add your own SSH public key
 
-The following actions and checks were completed on the tested TV:
+On Windows, derive the public key from your own private key:
 
-1. Connected to the TV through the existing HBC service.
-2. Registered the HBC startup activity.
-3. Called the HBC service's autostart handler.
-4. Used the HBC service's root execution facility to confirm `uid=0(root)`.
-5. Confirmed that `/var/lib/webosbrew/startup.sh` existed and was executable.
-6. Confirmed that `/home/root/.ssh/authorized_keys` existed.
-7. Confirmed that `/var/luna/preferences/webosbrew_sshd_enabled` existed.
-8. Started Dropbear manually on port 2222 as a temporary recovery listener.
-9. Inspected the HBC startup script and confirmed that it launches its bundled Dropbear when the SSH preference exists.
-10. Confirmed listeners on ports 22 and 2222 before reboot.
-11. Rebooted the TV and successfully reconnected as root over SSH on port 22.
+```powershell
+ssh-keygen -y -f C:\path\to\your_private_key
+```
 
-## Troubleshooting lessons
+At the TV root shell:
 
-- A successful Luna service response alone does not prove that a method ran as root or that SSH is listening.
-- Verify root identity separately. The confirmed result was `uid=0(root) gid=0(root)`.
-- Check that the startup script and preference file exist.
-- Check the Dropbear process and listening port instead of assuming a startup request succeeded.
-- Port 2222 was a manually started recovery listener in this session. The persistent HBC startup configuration launched SSH on port 22.
-- Test persistence with a reboot and a **new** SSH connection. A connection that works before reboot does not prove persistence.
+```sh
+mkdir -p /home/root/.ssh
+chmod 700 /home/root/.ssh
+echo 'PASTE_YOUR_OWN_PUBLIC_KEY_LINE_HERE' >> /home/root/.ssh/authorized_keys
+chmod 600 /home/root/.ssh/authorized_keys
+```
 
-## Safety and recovery precautions
+Do not share or commit your private key. Do not commit the public-key line either; each owner should configure their own key locally.
 
-- **Do not overwrite protected system partitions**, including kernel, rootfs, or TVSERVICE.
-- Do not remount or modify protected system partitions as part of this post-root procedure.
-- Back up files before changing them and understand each command before running it.
-- Keep a copy of recovery files and SSH credentials somewhere other than the TV.
-- A firmware update or factory reset may remove root access or change compatibility. This repository does not establish update or reset safety.
+### 4. Enable HBC Dropbear at startup
 
-## Reporting results from another TV
+TV root shell:
 
-If you test another model, please submit a report using the template in [CONTRIBUTING.md](CONTRIBUTING.md). Clearly distinguish:
+```sh
+touch /var/luna/preferences/webosbrew_sshd_enabled
+mkdir -p /var/lib/webosbrew/sshd
+/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/bin/dropbear -R
+```
 
-- **Root obtained:** whether root execution was confirmed.
-- **Persistence tested:** whether a fresh root SSH connection worked after reboot.
-- **Not tested:** anything not personally verified.
+The final command starts Dropbear immediately. HBC startup uses the enable preference on subsequent startup.
 
-Please include exact model and software information when available. Do not publish IP addresses, serial numbers, MAC addresses, Wi-Fi details, SSH keys, account details, or personal computer paths.
+### 5. Connect and verify root SSH
 
-## Scope and limitations
+Windows PowerShell:
 
-This repository documents one successful post-root recovery and persistent SSH test on one LG 43QNED74BUA running webOS 11.2.0. It does **not** document a complete initial exploit, establish a clean-install rooting process, or claim support for other LG TVs. Additional model and firmware reports are needed before broader compatibility can be stated.
+```powershell
+ssh -i C:\path\to\your_private_key root@<TV_IP> id
+```
 
-No private keys, public-key contents, IP addresses, local network details, personal computer paths, Windows usernames, or personal account details are included.
+The command should report `uid=0(root)`. To obtain an interactive root shell, omit `id`:
+
+```powershell
+ssh -i C:\path\to\your_private_key root@<TV_IP>
+```
+
+Verify again after a normal reboot using a new SSH connection. Do not disable Telnet until SSH access has been confirmed after reboot.
+
+## Safety and compatibility
+
+- The successful result documented here is for one LG 43QNED74BUA running webOS 11.2.0 / software 43.21.44.
+- A result on this TV does not prove compatibility with another model, region suffix, platform, or firmware build.
+- Do not overwrite or modify protected system partitions such as kernel, rootfs, or TVSERVICE. The RootMyTV warning explains the brick risk.
+- Keep backups outside the TV. A factory reset and a normal reboot are different operations.
+- Never publish private SSH keys, passwords, tokens, serial numbers, MAC addresses, local IP addresses, or personal filesystem paths.
+
+See [DEVICE-RECOVERY-43QNED74BUA.md](DEVICE-RECOVERY-43QNED74BUA.md) for the concise tested-device record and recovery checklist. See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting other model/firmware test results.
